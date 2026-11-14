@@ -16,6 +16,9 @@ int main(int argc, char *argv[]) {
 	yyin = source;
 	
     yyparse();
+
+	//printAST() Quando criar a função, descomentar
+
     fclose(source);
 	return 0;
 }
