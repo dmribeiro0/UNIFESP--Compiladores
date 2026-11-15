@@ -2,6 +2,7 @@
 #define GLOBALS_H
 
 #include <stdio.h>
+#include "arvore.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -12,6 +13,9 @@ extern int linecount;
 
 /* arquivo de entrada */
 extern FILE *source;
+
+/* raiz da AST*/
+extern No *raiz_ast;
 
 /* funcoes do flex/bison */
 int yylex(void);

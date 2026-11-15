@@ -1,6 +1,8 @@
 %{
 	#include "globals.h"
+	#include "arvore.h"
 	#include "parser.tab.h"
+	#include <string.h>
 %}
 
 LETRA	[a-zA-Z]
@@ -13,8 +15,15 @@ int					{return INT;}
 return				{return RETURN;}
 void				{return VOID;}
 while				{return WHILE;}
-{LETRA}{LETRA}*		{return ID;}
-{DIGITO}{DIGITO}*	{return NUM;}
+{LETRA}{LETRA}* {
+    yylval.texto = strdup(yytext); //Faz o analisador lexico devolver alem do token, o conteúdo dele (utilizado na geração de AST)
+    return ID;
+}
+
+{DIGITO}{DIGITO}* {
+    yylval.texto = strdup(yytext); //Faz o analisador lexico devolver alem do token, o conteúdo dele (utilizado na geração de AST)
+    return NUM;
+}
 "+"					{return SOM;}
 "-"					{return SUB;}
 "*"					{return MUL;}

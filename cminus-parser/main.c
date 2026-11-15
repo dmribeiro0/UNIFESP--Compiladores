@@ -1,6 +1,10 @@
 #include "globals.h"
+#include "arvore.h"
 
 FILE *source  = NULL;
+
+No *raiz_ast = NULL;
+
 
 int main(int argc, char *argv[]) {
 	if (argc != 2) {
@@ -17,7 +21,11 @@ int main(int argc, char *argv[]) {
 	
     yyparse();
 
-	//printAST() Quando criar a função, descomentar
+	printf("\n===== ARVORE SINTATICA =====\n");
+
+	imprimir_arvore(raiz_ast, 0);
+
+	liberar_arvore(raiz_ast);
 
     fclose(source);
 	return 0;

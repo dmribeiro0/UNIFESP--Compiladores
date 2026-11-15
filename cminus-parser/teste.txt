@@ -1,40 +1,7 @@
+int main(void) {
+    int x;
 
-int x;
-int y;
+    x = 10 + 5 * 2;
 
-void main(void) {
-    int a;
-    int b;
-
-    a = 10;
-    b = 20;
-
-    if (a < b) {
-        x = a + b;
-    } else {
-        x = a * b;
-    }
-
-    while (x > 0) {
-        x = x - 1;
-    }   
-
-    y = x + 10;
-    return;
-}
-
-int soma(int n, int m) {
-    int resultado;
-
-    resultado = n + m;
-    return resultado;
-}
-
-void teste(void) {
-    int vetor[10];
-
-    vetor[0] = 5;
-    vetor[1] = 10;
-
-    return;
+    return x;
 }
