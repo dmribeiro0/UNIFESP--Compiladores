@@ -5,6 +5,7 @@ FILE *source  = NULL;
 
 No *raiz_ast = NULL;
 
+int sintError = 0;
 
 int main(int argc, char *argv[]) {
 	if (argc != 2) {
@@ -17,15 +18,18 @@ int main(int argc, char *argv[]) {
 		perror("fopen");
 		return -1;
 	}
+	
 	yyin = source;
 	
     yyparse();
 
+	if(sintError == 0){
 	printf("\n===== ARVORE SINTATICA =====\n");
 
 	imprimir_arvore(raiz_ast, 0);
 
 	liberar_arvore(raiz_ast);
+	}
 
     fclose(source);
 	return 0;

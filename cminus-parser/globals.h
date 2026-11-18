@@ -26,6 +26,8 @@ void yyerror(const char *s);
 extern char *yytext;
 extern FILE *yyin;
 
+extern int sintError;
+
 #ifdef __cplusplus
 }
 #endif

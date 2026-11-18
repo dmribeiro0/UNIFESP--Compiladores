@@ -291,5 +291,6 @@ arg_lista
 int linecount = 1;
 
 void yyerror(const char *s) {
+    sintError = 1;
 	printf("Erro Sintatico: '%s' %d\n", yytext, linecount);
 }
