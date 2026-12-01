@@ -23,6 +23,8 @@ int main(int argc, char *argv[]) {
 	
     yyparse();
 
+	//Aqui chamar a análise semântica somente se erros_sintacos = 0
+
 	if(sintError == 0){
 	printf("\n===== ARVORE SINTATICA =====\n");
 

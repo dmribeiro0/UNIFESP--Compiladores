@@ -10,6 +10,7 @@ extern "C" {
 
 /* variavel global de contagem de linha */
 extern int linecount;
+extern int erros_sintaticos;
 
 /* arquivo de entrada */
 extern FILE *source;

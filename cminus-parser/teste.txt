@@ -1,11 +1,11 @@
 int main(void) {
-    int x;
+    int x ;
     int y;
 
-    x = input();
-    x = 10 + 5 * 2
-    y = x + 10;
-
-    return x*y;
+    x = 10;
+    y = 20;
+    
+    return x+y;
 
 }
+

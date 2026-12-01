@@ -5,9 +5,15 @@
     #include <string.h>
 %}
 
+/* Garante que parser.tab.h (usado pelo scanner) conheca No e TipoDado */
+%code requires {
+	#include "arvore.h"
+}
+
 %union {
     const char *texto;
     No *no;
+    TipoDado tdado;
 }
 
 
@@ -24,6 +30,7 @@
 //Define qual o tipo de informação que cada simbolo nao-terminal carrega 
 
 %type <texto> id var2 soma mult relacional
+%type <tdado> tipo_especificador
 %type <no> programa declaracao_lista declaracao
 %type <no> var_declaracao fun_declaracao
 %type <no> composto_decl local_declaracoes statement_lista statement
@@ -48,7 +55,10 @@ declaracao_lista
         $$ = $1;
         adicionar_filho($$, $2);
     }
-    | declaracao { $$ = criar_no(NO_COMANDO, "programa"); adicionar_filho($$, $1); }
+    | declaracao {
+        $$ = criar_no(NO_PROGRAMA, "programa");
+        adicionar_filho($$, $1);
+    }
     ;
 
 declaracao
@@ -65,31 +75,49 @@ fid
     : { }
     ;
 
+/*
+ * Declaracao de variavel: reaproveita o no que "var" ja criou
+ * (IDENTIFICADOR ou VETOR) e o transforma em DECLARACAO_VARIAVEL:
+ *   valor     = nome da variavel
+ *   tipo_dado = int / void
+ *   eh_vetor  = 1 se for "nome[N]"  (nesse caso o filho e a expressao do tamanho)
+ */
 var_declaracao
     : tipo_especificador var SEMI {
-        $$ = criar_no(NO_DECLARACAO_VARIAVEL, "variavel");
-        adicionar_filho($$, $2);
+        $$ = $2;
+        $$->eh_vetor = ($$->tipo == NO_VETOR);
+        $$->tipo = NO_DECLARACAO_VARIAVEL;
+        $$->tipo_dado = $1;
     }
-    | tipo_especificador var error { $$ = NULL; }
+    | tipo_especificador var error {
+        liberar_arvore($2);
+        $$ = NULL;
+    }
     ;
 
 tipo_especificador
-    : INT { }
-    | VOID { }
+    : INT  { $$ = TIPO_INT; }
+    | VOID { $$ = TIPO_VOID; }
     ;
 
+/*
+ * Funcao: valor = nome, tipo_dado = tipo de retorno.
+ * Filhos SEMPRE na ordem: [LISTA_PARAMS, BLOCO]
+ */
 fun_declaracao
     : tipo_especificador id fid APAR params FPAR composto_decl {
         $$ = criar_no(NO_DECLARACAO_FUNCAO, $2);
+        $$->tipo_dado = $1;
         adicionar_filho($$, $5);
         adicionar_filho($$, $7);
     }
     ;
 
+/* params nunca e NULL: "void" e erro geram LISTA_PARAMS vazia */
 params
     : param_lista { $$ = $1; }
-    | VOID { $$ = NULL; }
-    | error { $$ = NULL; }
+    | VOID { $$ = criar_no(NO_LISTA_PARAMS, "parametros"); }
+    | error { $$ = criar_no(NO_LISTA_PARAMS, "parametros"); }
     ;
 
 param_lista
@@ -98,7 +126,7 @@ param_lista
         adicionar_filho($$, $3);
     }
     | param {
-        $$ = criar_no(NO_COMANDO, "parametros");
+        $$ = criar_no(NO_LISTA_PARAMS, "parametros");
         adicionar_filho($$, $1);
     }
     ;
@@ -106,12 +134,16 @@ param_lista
 param
     : tipo_especificador id {
         $$ = criar_no(NO_PARAMETRO, $2);
+        $$->tipo_dado = $1;
     }
     | tipo_especificador id ACOL FCOL {
         $$ = criar_no(NO_PARAMETRO, $2);
+        $$->tipo_dado = $1;
+        $$->eh_vetor = 1;
     }
     ;
 
+/* BLOCO sempre tem 2 filhos: [DECLS_LOCAIS, INSTRUCOES] */
 composto_decl
     : ACHA local_declaracoes statement_lista FCHA {
         $$ = criar_no(NO_COMANDO_COMPOSTO, "bloco");
@@ -126,7 +158,7 @@ local_declaracoes
         adicionar_filho($$, $2);
     }
     | /*epsilon*/ {
-        $$ = criar_no(NO_COMANDO, "declaracoes_locais");
+        $$ = criar_no(NO_DECLS_LOCAIS, "declaracoes_locais");
     }
     ;
 
@@ -136,7 +168,7 @@ statement_lista
         adicionar_filho($$, $2);
     }
     | /*epsilon*/ {
-        $$ = criar_no(NO_COMANDO, "instrucoes");
+        $$ = criar_no(NO_INSTRUCOES, "instrucoes");
     }
     ;
 
@@ -149,11 +181,13 @@ statement
     | error SEMI { yyerrok; $$ = NULL; }
     ;
 
+/* ";" sozinho gera NO_VAZIO (assim "if (x) ;" continua com 2 filhos) */
 expressao_decl
     : expressao SEMI { $$ = $1; }
-    | SEMI { $$ = NULL; }
+    | SEMI { $$ = criar_no(NO_VAZIO, "vazio"); }
     ;
 
+/* IF: filhos [condicao, then]  ou  [condicao, then, else] */
 selecao_decl
     : IF APAR expressao FPAR statement {
         $$ = criar_no(NO_IF, "if");
@@ -176,6 +210,7 @@ iteracao_decl
     }
     ;
 
+/* RETURN: sem filho = "return;"   com filho = "return expr;" */
 retorno_decl
     : RETURN SEMI {
         $$ = criar_no(NO_RETURN, "return");
@@ -263,6 +298,7 @@ fator
     | NUM { $$ = criar_no(NO_NUMERO, $1); }
     ;
 
+/* CHAMADA: valor = nome da funcao; filho SEMPRE = LISTA_ARGS (pode ser vazia) */
 ativacao
     : var2 APAR args FPAR {
         $$ = criar_no(NO_CHAMADA, $1);
@@ -272,7 +308,7 @@ ativacao
 
 args
     : arg_lista { $$ = $1; }
-    | /*epsilon*/ { $$ = NULL; }
+    | /*epsilon*/ { $$ = criar_no(NO_LISTA_ARGS, "argumentos"); }
     ;
 
 arg_lista
@@ -281,7 +317,7 @@ arg_lista
         adicionar_filho($$, $3);
     }
     | expressao {
-        $$ = criar_no(NO_COMANDO, "argumentos");
+        $$ = criar_no(NO_LISTA_ARGS, "argumentos");
         adicionar_filho($$, $1);
     }
     ;
@@ -291,6 +327,5 @@ arg_lista
 int linecount = 1;
 
 void yyerror(const char *s) {
-    sintError = 1;
 	printf("Erro Sintatico: '%s' %d\n", yytext, linecount);
 }
