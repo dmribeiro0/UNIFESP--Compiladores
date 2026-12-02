@@ -14,6 +14,7 @@
     const char *texto;
     No *no;
     TipoDado tdado;
+    int inteiro;
 }
 
 
@@ -31,6 +32,7 @@
 
 %type <texto> id var2 soma mult relacional
 %type <tdado> tipo_especificador
+%type <inteiro> fid
 %type <no> programa declaracao_lista declaracao
 %type <no> var_declaracao fun_declaracao
 %type <no> composto_decl local_declaracoes statement_lista statement
@@ -57,6 +59,7 @@ declaracao_lista
     }
     | declaracao {
         $$ = criar_no(NO_PROGRAMA, "programa");
+        if ($1 != NULL) $$->linha = $1->linha;
         adicionar_filho($$, $1);
     }
     ;
@@ -71,8 +74,9 @@ id
     : ID { $$ = $1; }
     ;
 
+/* regra vazia reduzida logo depois do nome da funcao: guarda a linha do nome */
 fid
-    : { }
+    : { $$ = linecount; }
     ;
 
 /*
@@ -107,6 +111,7 @@ tipo_especificador
 fun_declaracao
     : tipo_especificador id fid APAR params FPAR composto_decl {
         $$ = criar_no(NO_DECLARACAO_FUNCAO, $2);
+        $$->linha = $3;             /* linha do nome (e nao a do "}" final) */
         $$->tipo_dado = $1;
         adicionar_filho($$, $5);
         adicionar_filho($$, $7);
@@ -191,11 +196,13 @@ expressao_decl
 selecao_decl
     : IF APAR expressao FPAR statement {
         $$ = criar_no(NO_IF, "if");
+        if ($3 != NULL) $$->linha = $3->linha;
         adicionar_filho($$, $3);
         adicionar_filho($$, $5);
     }
     | IF APAR expressao FPAR statement ELSE statement {
         $$ = criar_no(NO_IF, "if-else");
+        if ($3 != NULL) $$->linha = $3->linha;
         adicionar_filho($$, $3);
         adicionar_filho($$, $5);
         adicionar_filho($$, $7);
@@ -205,6 +212,7 @@ selecao_decl
 iteracao_decl
     : WHILE APAR expressao FPAR statement {
         $$ = criar_no(NO_WHILE, "while");
+        if ($3 != NULL) $$->linha = $3->linha;
         adicionar_filho($$, $3);
         adicionar_filho($$, $5);
     }
@@ -217,6 +225,7 @@ retorno_decl
     }
     | RETURN expressao SEMI {
         $$ = criar_no(NO_RETURN, "return");
+        if ($2 != NULL) $$->linha = $2->linha;
         adicionar_filho($$, $2);
     }
     ;
@@ -224,11 +233,12 @@ retorno_decl
 expressao
     : var ASSIGN expressao {
         $$ = criar_no(NO_ATRIBUICAO, "=");
+        if ($1 != NULL) $$->linha = $1->linha;
         adicionar_filho($$, $1);
         adicionar_filho($$, $3);
     }
     | simples_expressao { $$ = $1; }
-    | error { yyerrok; $$ = NULL; }
+    | error { $$ = NULL; }     /* sem yyerrok: a regra nao consome token, ver explicacao no chat */
     ;
 
 var
@@ -248,6 +258,7 @@ var2
 simples_expressao
     : soma_expressao relacional soma_expressao {
         $$ = criar_no(NO_OPERADOR, $2);
+        if ($1 != NULL) $$->linha = $1->linha;
         adicionar_filho($$, $1);
         adicionar_filho($$, $3);
     }
@@ -266,6 +277,7 @@ relacional
 soma_expressao
     : soma_expressao soma termo {
         $$ = criar_no(NO_OPERADOR, $2);
+        if ($1 != NULL) $$->linha = $1->linha;
         adicionar_filho($$, $1);
         adicionar_filho($$, $3);
     }
@@ -280,6 +292,7 @@ soma
 termo
     : termo mult fator {
         $$ = criar_no(NO_OPERADOR, $2);
+        if ($1 != NULL) $$->linha = $1->linha;
         adicionar_filho($$, $1);
         adicionar_filho($$, $3);
     }
@@ -325,7 +338,10 @@ arg_lista
 %%
 
 int linecount = 1;
+int erros_lexicos = 0;
+int erros_sintaticos = 0;
 
 void yyerror(const char *s) {
+	erros_sintaticos++;
 	printf("Erro Sintatico: '%s' %d\n", yytext, linecount);
 }

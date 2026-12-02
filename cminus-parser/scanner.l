@@ -55,7 +55,7 @@ while				{return WHILE;}
 			           			if (c == '/') break;					// Fim do comentario
 			           		}
 			           		if (c == 0) {
-			           			printf("Erro Lexico: EOF encontrado na linha %d dentro do comentario\n", linecount);								
+			           			erros_lexicos++; printf("Erro Lexico: EOF encontrado na linha %d dentro do comentario\n", linecount);								
 			           			break;
 			           		}
 
@@ -66,6 +66,6 @@ while				{return WHILE;}
 \r 					{ }
 \n 					{ linecount++; }
 <<EOF>>				{ return 0; }
-.   				{ printf("Erro Lexico: '%s' linha: %d\n", yytext, linecount); }
+.   				{ erros_lexicos++; printf("Erro Lexico: '%s' linha: %d\n", yytext, linecount); }
 
 %%

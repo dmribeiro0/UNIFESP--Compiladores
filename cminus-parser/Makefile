@@ -12,10 +12,16 @@ lex.yy.o: lex.yy.c
 arvore.o: arvore.c arvore.h
 	gcc -c arvore.c
 
-exec: lex.yy.o arvore.o parser.tab.c main.c globals.h arvore.h
-	g++ -o exec lex.yy.o arvore.o parser.tab.c main.c -ly -lfl
+tabela.o: tabela.c tabela.h arvore.h
+	gcc -c tabela.c
+
+semantico.o: semantico.c semantico.h tabela.h arvore.h
+	gcc -c semantico.c
+
+exec: lex.yy.o arvore.o tabela.o semantico.o parser.tab.c main.c globals.h arvore.h tabela.h semantico.h
+	g++ -o exec lex.yy.o arvore.o tabela.o semantico.o parser.tab.c main.c -ly -lfl
 
 clean:
-	rm -f exec lex.yy.c lex.yy.o arvore.o parser.tab.c parser.tab.h parser.output parser.gv
+	rm -f exec lex.yy.c lex.yy.o arvore.o tabela.o semantico.o parser.tab.c parser.tab.h parser.output parser.gv
 
 .PHONY: all clean

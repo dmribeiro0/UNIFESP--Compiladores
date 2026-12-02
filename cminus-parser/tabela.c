@@ -3,6 +3,10 @@
 #include <string.h>
 #include "tabela.h"
 
+/* ------------------------------------------------------------------ */
+/* utilitarios                                                         */
+/* ------------------------------------------------------------------ */
+
 static char *copiar(const char *s) {
     size_t n = strlen(s) + 1;
     char *p = malloc(n);
@@ -10,81 +14,192 @@ static char *copiar(const char *s) {
     return p;
 }
 
-/* ---------- escopos ---------- */
+static const char *funcao_ou_global(const char *funcao) {
+    return (funcao != NULL && funcao[0] != '\0') ? funcao : ESCOPO_GLOBAL;
+}
 
-Escopo *escopo_criar(const char *nome, Escopo *pai) {
-    Escopo *e = calloc(1, sizeof(Escopo));
-    if (e == NULL) return NULL;
+/* ------------------------------------------------------------------ */
+/* hash                                                                */
+/* ------------------------------------------------------------------ */
 
-    e->nome = copiar(nome != NULL ? nome : "bloco");
-    if (e->nome == NULL) {
-        free(e);
-        return NULL;
+/* djb2 sobre a chave ja concatenada */
+static unsigned int hash_string(const char *chave) {
+    unsigned long h = 5381;
+    for (const unsigned char *p = (const unsigned char *)chave; *p != '\0'; p++) {
+        h = ((h << 5) + h) + *p;
+    }
+    return (unsigned int)(h % TABELA_TAM);
+}
+
+/*
+ * Chave = ID concatenado com nome da funcao concatenado com nivel do bloco.
+ * Usa '|' como separador para evitar ambiguidade (ex.: "x1"+"f"+"2" x "x"+"1f"+"2").
+ * Exemplo: x declarado em main, nivel 2  ->  "x|main|2"
+ * Se nao houver memoria para montar a chave, usa o balde 0 (a busca continua correta,
+ * pois a comparacao final e feita campo a campo, nao pela chave).
+ */
+static int indice_hash(const char *nome, const char *funcao, int nivel) {
+    char nivel_txt[16];
+    snprintf(nivel_txt, sizeof nivel_txt, "%d", nivel);
+
+    size_t n = strlen(nome) + strlen(funcao) + strlen(nivel_txt) + 3; /* 2 separadores + '\0' */
+    char *chave = malloc(n);
+    if (chave == NULL) return 0;
+
+    snprintf(chave, n, "%s|%s|%s", nome, funcao, nivel_txt);
+    int i = (int)hash_string(chave);
+    free(chave);
+    return i;
+}
+
+/* ------------------------------------------------------------------ */
+/* linhas em que o identificador aparece                               */
+/* ------------------------------------------------------------------ */
+
+/* Acrescenta a linha ao fim da lista. Nao repete a mesma linha em sequencia
+   (ex.: "x = x + 1;" lista a linha uma unica vez). */
+static void adicionar_linha(Simbolo *s, int linha) {
+    if (s == NULL || linha <= 0) return;
+    if (s->linhas_fim != NULL && s->linhas_fim->linha == linha) return;
+
+    LinhaRef *l = malloc(sizeof(LinhaRef));
+    if (l == NULL) return;
+    l->linha = linha;
+    l->prox = NULL;
+
+    if (s->linhas == NULL) s->linhas = l;
+    else s->linhas_fim->prox = l;
+    s->linhas_fim = l;
+}
+
+void simbolo_registrar_uso(Simbolo *s, int linha) {
+    if (s == NULL) return;
+    s->usado = 1;
+    adicionar_linha(s, linha);
+}
+
+/* ------------------------------------------------------------------ */
+/* criacao e liberacao                                                 */
+/* ------------------------------------------------------------------ */
+
+TabelaSimbolos *tabela_criar(void) {
+    return calloc(1, sizeof(TabelaSimbolos));   /* baldes e listas iniciam em NULL */
+}
+
+static void liberar_simbolo(Simbolo *s) {
+    if (s == NULL) return;
+
+    LinhaRef *l = s->linhas;
+    while (l != NULL) {
+        LinhaRef *prox = l->prox;
+        free(l);
+        l = prox;
     }
 
-    e->pai = pai;
-    e->nivel = (pai != NULL) ? pai->nivel + 1 : 0;
+    free(s->nome);
+    free(s->escopo_funcao);
+    free(s->param_vetor);
+    free(s);
+}
 
-    /* registra como ultimo filho do pai (mantem a ordem do codigo-fonte) */
-    if (pai != NULL) {
-        if (pai->filhos == NULL) {
-            pai->filhos = e;
-        } else {
-            Escopo *ult = pai->filhos;
-            while (ult->irmao != NULL) ult = ult->irmao;
-            ult->irmao = e;
+void tabela_liberar(TabelaSimbolos *t) {
+    if (t == NULL) return;
+
+    Simbolo *s = t->primeiro;       /* a lista de insercao contem todos os simbolos */
+    while (s != NULL) {
+        Simbolo *prox = s->prox_ordem;
+        liberar_simbolo(s);
+        s = prox;
+    }
+    free(t);
+}
+
+/* ------------------------------------------------------------------ */
+/* busca e insercao                                                   */
+/* ------------------------------------------------------------------ */
+
+Simbolo *tabela_buscar_exato(const TabelaSimbolos *t, const char *nome,const char *funcao, int nivel) {
+    if (t == NULL || nome == NULL) return NULL;
+
+    funcao = funcao_ou_global(funcao);
+    if (nivel < 0) nivel = 0;
+
+    for (Simbolo *s = t->balde[indice_hash(nome, funcao, nivel)]; s != NULL; s = s->prox_hash) {
+        if (s->ativo && s->nivel == nivel &&
+            strcmp(s->nome, nome) == 0 &&
+            strcmp(s->escopo_funcao, funcao) == 0) {
+            return s;
         }
     }
-
-    return e;
-}
-
-/* ---------- simbolos ---------- */
-
-Simbolo *simbolo_buscar_local(const Escopo *e, const char *nome) {
-    if (e == NULL || nome == NULL) return NULL;
-
-    for (Simbolo *s = e->simbolos; s != NULL; s = s->prox) {
-        if (strcmp(s->nome, nome) == 0) return s;
-    }
     return NULL;
 }
 
-Simbolo *simbolo_buscar(const Escopo *e, const char *nome) {
-    for (; e != NULL; e = e->pai) {
-        Simbolo *s = simbolo_buscar_local(e, nome);
+Simbolo *tabela_buscar(const TabelaSimbolos *t, const char *nome,
+                       const char *funcao, int nivel_atual) {
+    if (t == NULL || nome == NULL) return NULL;
+
+    funcao = funcao_ou_global(funcao);
+
+    /* blocos da funcao, do mais interno para o mais externo */
+    for (int n = nivel_atual; n >= 1; n--) {
+        Simbolo *s = tabela_buscar_exato(t, nome, funcao, n);
         if (s != NULL) return s;
     }
-    return NULL;
+
+    /* por fim, o escopo global */
+    return tabela_buscar_exato(t, nome, ESCOPO_GLOBAL, 0);
 }
 
-Simbolo *simbolo_inserir(Escopo *e, const char *nome, Categoria cat, TipoDado tipo, int linha) {
-    if (e == NULL || nome == NULL) return NULL;
-    if (simbolo_buscar_local(e, nome) != NULL) return NULL;   /* redeclaracao */
+Simbolo *tabela_inserir(TabelaSimbolos *t, const char *nome, const char *funcao,
+                        int nivel, Categoria cat, TipoDado tipo, int linha) {
+    if (t == NULL || nome == NULL) return NULL;
+
+    funcao = funcao_ou_global(funcao);
+    if (nivel < 0) nivel = 0;
+
+    /* redeclaracao: ja existe simbolo ativo com a mesma chave */
+    if (tabela_buscar_exato(t, nome, funcao, nivel) != NULL) return NULL;
 
     Simbolo *s = calloc(1, sizeof(Simbolo));
     if (s == NULL) return NULL;
 
     s->nome = copiar(nome);
-    if (s->nome == NULL) {
-        free(s);
+    s->escopo_funcao = copiar(funcao);
+    if (s->nome == NULL || s->escopo_funcao == NULL) {
+        liberar_simbolo(s);
         return NULL;
     }
 
     s->cat = cat;
+    s->nivel = nivel;
     s->tipo = tipo;
     s->linha_decl = linha;
+    s->ativo = 1;
+    adicionar_linha(s, linha);          /* a declaracao e a primeira linha da lista */
 
-    /* insere no fim da lista (mantem a ordem de declaracao) */
-    if (e->simbolos == NULL) {
-        e->simbolos = s;
-    } else {
-        Simbolo *ult = e->simbolos;
-        while (ult->prox != NULL) ult = ult->prox;
-        ult->prox = s;
-    }
+    /* insere no inicio do balde */
+    s->indice_hash = indice_hash(nome, funcao, nivel);
+    s->prox_hash = t->balde[s->indice_hash];
+    t->balde[s->indice_hash] = s;
+
+    /* insere no fim da lista de insercao */
+    if (t->primeiro == NULL) t->primeiro = s;
+    else t->ultimo->prox_ordem = s;
+    t->ultimo = s;
 
     return s;
+}
+
+void tabela_fechar_bloco(TabelaSimbolos *t, const char *funcao, int nivel) {
+    if (t == NULL) return;
+
+    funcao = funcao_ou_global(funcao);
+
+    for (Simbolo *s = t->primeiro; s != NULL; s = s->prox_ordem) {
+        if (s->ativo && s->nivel == nivel && strcmp(s->escopo_funcao, funcao) == 0) {
+            s->ativo = 0;
+        }
+    }
 }
 
 void simbolo_definir_params(Simbolo *funcao, int n, const int *param_vetor) {
@@ -104,18 +219,20 @@ void simbolo_definir_params(Simbolo *funcao, int n, const int *param_vetor) {
     }
 }
 
-void tabela_inserir_predefinidas(Escopo *global) {
-    Simbolo *in = simbolo_inserir(global, "input", SIMB_FUNC, TIPO_INT, 0);
+void tabela_inserir_predefinidas(TabelaSimbolos *t) {
+    Simbolo *in = tabela_inserir(t, "input", ESCOPO_GLOBAL, 0, SIMB_FUNC, TIPO_INT, 0);
     if (in != NULL) simbolo_definir_params(in, 0, NULL);
 
-    Simbolo *out = simbolo_inserir(global, "output", SIMB_FUNC, TIPO_VOID, 0);
+    Simbolo *out = tabela_inserir(t, "output", ESCOPO_GLOBAL, 0, SIMB_FUNC, TIPO_VOID, 0);
     if (out != NULL) {
-        int p[1] = { 0 };   /* um parametro int (escalar) */
+        int p[1] = { 0 };               /* um parametro int (escalar) */
         simbolo_definir_params(out, 1, p);
     }
 }
 
-/* ---------- impressao ---------- */
+/* ------------------------------------------------------------------ */
+/* impressao                                                           */
+/* ------------------------------------------------------------------ */
 
 const char *nome_categoria(Categoria c) {
     switch (c) {
@@ -153,55 +270,28 @@ static void montar_detalhes(const Simbolo *s, char *buf, size_t tam) {
     }
 }
 
-static void imprimir_escopo(const Escopo *e) {
-    int ind = e->nivel * 2;
+void tabela_imprimir(const TabelaSimbolos *t) {
+    if (t == NULL) return;
 
-    printf("%*sEscopo: %s (nivel %d)\n", ind, "", e->nome, e->nivel);
+    printf("\n===== TABELA DE SIMBOLOS =====\n");
+    printf("%-5s %-12s %-16s %-6s %-12s %-5s %-24s %s\n",
+           "Hash", "Nome", "Categoria", "Tipo", "Escopo", "Nivel", "Detalhes", "Linhas");
 
-    if (e->simbolos == NULL) {
-        printf("%*s  (vazio)\n", ind, "");
-    }
-
-    for (const Simbolo *s = e->simbolos; s != NULL; s = s->prox) {
-        char linha[16];
+    for (const Simbolo *s = t->primeiro; s != NULL; s = s->prox_ordem) {
         char detalhes[128];
-
-        if (s->linha_decl > 0) snprintf(linha, sizeof linha, "%d", s->linha_decl);
-        else snprintf(linha, sizeof linha, "-");
-
         montar_detalhes(s, detalhes, sizeof detalhes);
 
-        printf("%*s  %-12s %-16s %-6s linha %-4s %s\n",
-               ind, "", s->nome, nome_categoria(s->cat), nome_tipo_dado(s->tipo), linha, detalhes);
+        printf("%-5d %-12s %-16s %-6s %-12s %-5d %-24s ",
+               s->indice_hash, s->nome, nome_categoria(s->cat), nome_tipo_dado(s->tipo),
+               s->escopo_funcao, s->nivel, detalhes);
+
+        if (s->linhas == NULL) {
+            printf("-");
+        } else {
+            for (const LinhaRef *l = s->linhas; l != NULL; l = l->prox) {
+                printf("%s%d", (l == s->linhas) ? "" : ", ", l->linha);
+            }
+        }
+        printf("\n");
     }
-
-    for (const Escopo *f = e->filhos; f != NULL; f = f->irmao) {
-        imprimir_escopo(f);
-    }
-}
-
-void tabela_imprimir(const Escopo *global) {
-    if (global == NULL) return;
-    imprimir_escopo(global);
-}
-
-/* ---------- liberacao ---------- */
-
-void tabela_liberar(Escopo *e) {
-    if (e == NULL) return;
-
-    tabela_liberar(e->filhos);
-    tabela_liberar(e->irmao);
-
-    Simbolo *s = e->simbolos;
-    while (s != NULL) {
-        Simbolo *prox = s->prox;
-        free(s->nome);
-        free(s->param_vetor);
-        free(s);
-        s = prox;
-    }
-
-    free(e->nome);
-    free(e);
 }
